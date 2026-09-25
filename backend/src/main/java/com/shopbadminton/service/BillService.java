@@ -8,5 +8,5 @@ import org.springframework.data.domain.Pageable;
 public interface BillService {
     Page<BillResponse> layDanhSach(Pageable pageable);
     BillResponse layChiTiet(Long id);
-    BillResponse taoHoaDonBanSanPham(BillRequest request, String tenDangNhapNguoiTao);
+    BillResponse taoHoaDon(BillRequest request, String tenDangNhapNguoiTao);
 }

@@ -1,5 +1,6 @@
 package com.shopbadminton.service.impl;
 
+import com.shopbadminton.dto.request.BillBookingItemRequest;
 import com.shopbadminton.dto.request.BillProductItemRequest;
 import com.shopbadminton.dto.request.BillRequest;
 import com.shopbadminton.dto.response.BillResponse;
@@ -8,6 +9,8 @@ import com.shopbadminton.exception.ResourceNotFoundException;
 import com.shopbadminton.repository.*;
 import com.shopbadminton.service.BillService;
 import com.shopbadminton.service.InventoryService;
+import com.shopbadminton.exception.BadRequestException;
+
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
@@ -27,11 +30,12 @@ public class BillServiceImpl implements BillService {
     private final ProductRepository productRepository;
     private final UserRepository userRepository;
     private final InventoryService inventoryService;
+    private final CourtBookingRepository courtBookingRepository; 
 
     public BillServiceImpl(BillRepository billRepository, BillDetailRepository billDetailRepository,
                             CustomerRepository customerRepository, EmployeeRepository employeeRepository,
                             ProductRepository productRepository, UserRepository userRepository,
-                            InventoryService inventoryService) {
+                            InventoryService inventoryService, CourtBookingRepository courtBookingRepository) {
         this.billRepository = billRepository;
         this.billDetailRepository = billDetailRepository;
         this.customerRepository = customerRepository;
@@ -39,6 +43,7 @@ public class BillServiceImpl implements BillService {
         this.productRepository = productRepository;
         this.userRepository = userRepository;
         this.inventoryService = inventoryService;
+        this.courtBookingRepository = courtBookingRepository;
     }
 
     @Override
@@ -55,7 +60,14 @@ public class BillServiceImpl implements BillService {
 
     @Override
     @Transactional
-    public BillResponse taoHoaDonBanSanPham(BillRequest request, String tenDangNhapNguoiTao) {
+    public BillResponse taoHoaDon(BillRequest request, String tenDangNhapNguoiTao) {
+        boolean coSanPham = request.getDanhSachSanPham() != null && !request.getDanhSachSanPham().isEmpty();
+        boolean coDatSan = request.getDanhSachDatSan() != null && !request.getDanhSachDatSan().isEmpty();
+
+        if (!coSanPham && !coDatSan) {
+            throw new BadRequestException("Hóa đơn phải có ít nhất 1 sản phẩm hoặc 1 lịch đặt sân");
+        }
+
         Customer khachHang = customerRepository.findById(request.getMaKhachHang())
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy khách hàng"));
 
@@ -63,7 +75,7 @@ public class BillServiceImpl implements BillService {
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy tài khoản"));
 
         Employee nhanVien = employeeRepository.findByNguoiDung_MaNguoiDung(nguoiDung.getMaNguoiDung())
-                .orElseThrow(() -> new ResourceNotFoundException("Tài khoản không phải tài khoản nhân viên"));
+                .orElseThrow(() -> new ResourceNotFoundException("Tài khoản không phải nhân viên"));
 
         Bill hoaDon = Bill.builder()
                 .khachHang(khachHang)
@@ -74,25 +86,51 @@ public class BillServiceImpl implements BillService {
 
         BigDecimal tongTien = BigDecimal.ZERO;
 
-        for (BillProductItemRequest item : request.getDanhSachSanPham()) {
-            Product sanPham = productRepository.findById(item.getMaSanPham())
-                    .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy sản phẩm: " + item.getMaSanPham()));
+        // xử ký dòng sản phẩm
+        if (coSanPham) {
+            for (BillProductItemRequest item : request.getDanhSachSanPham()) {
+                Product sanPham = productRepository.findById(item.getMaSanPham())
+                        .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy sản phẩm: " + item.getMaSanPham()));
 
-            BigDecimal thanhTien = sanPham.getGia().multiply(BigDecimal.valueOf(item.getSoLuong()));
+                BigDecimal thanhTien = sanPham.getGia().multiply(BigDecimal.valueOf(item.getSoLuong()));
 
-            BillDetail chiTiet = BillDetail.builder()
-                    .hoaDon(hoaDon)
-                    .sanPham(sanPham)
-                    .soLuong(item.getSoLuong())
-                    .donGia(sanPham.getGia())
-                    .thanhTien(thanhTien)
-                    .build();
-            billDetailRepository.save(chiTiet);
+                BillDetail chiTiet = BillDetail.builder()
+                        .hoaDon(hoaDon)
+                        .sanPham(sanPham)
+                        .soLuong(item.getSoLuong())
+                        .donGia(sanPham.getGia())
+                        .thanhTien(thanhTien)
+                        .build();
+                billDetailRepository.save(chiTiet);
 
-            tongTien = tongTien.add(thanhTien);
+                tongTien = tongTien.add(thanhTien);
+                inventoryService.truKho(sanPham.getMaSanPham(), item.getSoLuong());
+            }
+        }
 
-            // Tu dong tru ton kho (dung lai method tu Day 34)
-            inventoryService.truKho(sanPham.getMaSanPham(), item.getSoLuong());
+        // Xu ly dong dat san
+        if (coDatSan) {
+            for (BillBookingItemRequest item : request.getDanhSachDatSan()) {
+                CourtBooking datSan = courtBookingRepository.findByMaDatSanAndTrangThai(item.getMaDatSan(), "CONFIRMED")
+                        .orElseThrow(() -> new ResourceNotFoundException(
+                                "Không tìm thấy lịch đặt sân đã xác nhận: " + item.getMaDatSan()));
+
+                long soPhut = java.time.Duration.between(datSan.getGioBatDau(), datSan.getGioKetThuc()).toMinutes();
+                BigDecimal soGio = BigDecimal.valueOf(soPhut).divide(BigDecimal.valueOf(60));
+                BigDecimal donGia = datSan.getSan().getGiaTheoGio();
+                BigDecimal thanhTien = donGia.multiply(soGio);
+
+                BillDetail chiTiet = BillDetail.builder()
+                        .hoaDon(hoaDon)
+                        .datSan(datSan)
+                        .soLuong(1)
+                        .donGia(donGia)
+                        .thanhTien(thanhTien)
+                        .build();
+                billDetailRepository.save(chiTiet);
+
+                tongTien = tongTien.add(thanhTien);
+            }
         }
 
         hoaDon.setTongTien(tongTien);

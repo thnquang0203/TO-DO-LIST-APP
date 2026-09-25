@@ -3,6 +3,7 @@ package com.shopbadminton.controller;
 import com.shopbadminton.dto.request.BillRequest;
 import com.shopbadminton.dto.response.BillResponse;
 import com.shopbadminton.service.BillService;
+
 import jakarta.validation.Valid;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -33,10 +34,10 @@ public class BillController {
         return ResponseEntity.ok(billService.layChiTiet(id));
     }
 
-    @PostMapping("/ban-san-pham")
-    public ResponseEntity<BillResponse> taoHoaDonBanSanPham(@Valid @RequestBody BillRequest request,
-                                                             Authentication authentication) {
+    @PostMapping
+    public ResponseEntity<BillResponse> taoHoaDon(@Valid @RequestBody BillRequest request,
+                                                   Authentication authentication) {
         return ResponseEntity.status(HttpStatus.CREATED)
-                .body(billService.taoHoaDonBanSanPham(request, authentication.getName()));
+                .body(billService.taoHoaDon(request, authentication.getName()));
     }
 }

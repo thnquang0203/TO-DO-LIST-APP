@@ -15,6 +15,6 @@ public class BillRequest {
     @NotNull(message = "Phải chọn khách hàng")
     private Long maKhachHang;
 
-    @NotEmpty(message = "Hóa đơn phải có ít nhất 1 sản phẩm")
     private List<@Valid BillProductItemRequest> danhSachSanPham;
+    private List<@Valid BillBookingItemRequest> danhSachDatSan;
 }

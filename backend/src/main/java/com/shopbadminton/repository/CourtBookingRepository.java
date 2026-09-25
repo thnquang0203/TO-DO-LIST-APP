@@ -11,6 +11,7 @@ import org.springframework.data.jpa.repository.Query;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.util.List;
+import java.util.Optional;
 
 public interface CourtBookingRepository extends JpaRepository<CourtBooking, Long> {
 
@@ -36,4 +37,5 @@ public interface CourtBookingRepository extends JpaRepository<CourtBooking, Long
         AND cb.gioKetThuc > :gioBatDau
         """)
     List<CourtBooking> timBookingTrungGioCoKhoa(Integer maSan, LocalDate ngayDat, LocalTime gioBatDau, LocalTime gioKetThuc);
+    Optional<CourtBooking> findByMaDatSanAndTrangThai(Long maDatSan, String trangThai);
 }
